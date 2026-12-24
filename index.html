@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AR 光劍訓練室 — 極簡鏡頭體感 Demo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070d;
+      color: #e6f1ff;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
+    }
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #0e172a 0%, #04060b 100%);
+    }
+    video#cam {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+    }
+    video#cam.active {
+      opacity: 1;
+    }
+    canvas#game {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* HUD */
+    #hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+    }
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .stat-box {
+      background: rgba(6, 12, 24, 0.68);
+      border: 1px solid rgba(100, 180, 255, 0.28);
+      backdrop-filter: blur(8px);
+      border-radius: 12px;
+      padding: 8px 12px;
+      min-width: 120px;
+    }
+    .stat-label {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: #8ab4f8;
+      text-transform: uppercase;
+    }
+    .stat-val {
+      font-size: 20px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .hp-bar-wrap {
+      width: 140px;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 5px;
+    }
+    .hp-bar {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #22c55e, #4ade80);
+      transition: width 0.2s ease, background 0.2s ease;
+    }
+
+    .hud-controls {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .pill-group {
+      display: flex;
+      gap: 6px;
+      background: rgba(6, 12, 24, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(8px);
+      padding: 5px;
+      border-radius: 999px;
+    }
+    .color-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .color-btn.selected {
+      transform: scale(1.15);
+      border-color: #ffffff;
+    }
+    .action-btn {
+      background: rgba(15, 25, 45, 0.78);
+      color: #e6f1ff;
+      border: 1px solid rgba(100, 180, 255, 0.35);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+    }
+    .action-btn:active {
+      transform: scale(0.96);
+    }
+
+    /* Overlay */
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(4, 7, 15, 0.84);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 20;
+    }
+    #overlay.hidden {
+      display: none;
+    }
+    .card {
+      max-width: 440px;
+      width: 100%;
+      background: rgba(12, 20, 38, 0.94);
+      border: 1px solid rgba(86, 178, 255, 0.35);
+      border-radius: 20px;
+      padding: 24px 22px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+    }
+    .card h1 {
+      margin: 0 0 8px;
+      font-size: 24px;
+      background: linear-gradient(90deg, #60a5fa, #a78bfa, #38bdf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .card p {
+      margin: 0 0 14px;
+      font-size: 14px;
+      line-height: 1.55;
+      color: #cbd5e1;
+    }
+    .tips {
+      text-align: left;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #dbeafe;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 13px 18px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      margin-bottom: 10px;
+      box-shadow: 0 6px 20px rgba(37, 99, 235, 0.45);
+    }
+    .btn-secondary {
+      width: 100%;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    #statusMsg {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #93c5fd;
+      min-height: 18px;
+    }
+    #handHint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0, 0, 0, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      color: #f8fafc;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    #handHint.show {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <video id="cam" playsinline autoplay muted></video>
+    <canvas id="game"></canvas>
+
+    <div id="handHint">把「手」或「握著光劍的手」舉進鏡頭畫面中</div>
+
+    <div id="hud">
+      <div class="hud-top">
+        <div class="stat-box">
+          <div class="stat-label">護盾 / 生命</div>
+          <div class="stat-val" id="hpText">100</div>
+          <div class="hp-bar-wrap"><div class="hp-bar" id="hpBar"></div></div>
+        </div>
+        <div class="stat-box" style="text-align:right;">
+          <div class="stat-label" id="waveText">WAVE 1</div>
+          <div class="stat-val" id="scoreText">0</div>
+        </div>
+      </div>
+
+      <div class="hud-controls">
+        <div class="pill-group" title="切換光劍顏色">
+          <button class="color-btn selected" data-color="blue" style="background:#38bdf8;"></button>
+          <button class="color-btn" data-color="green" style="background:#4ade80;"></button>
+          <button class="color-btn" data-color="red" style="background:#f87171;"></button>
+          <button class="color-btn" data-color="purple" style="background:#c084fc;"></button>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button class="action-btn" id="flipCamBtn">切換鏡頭</button>
+          <button class="action-btn" id="soundBtn">音效: 開</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="overlay">
+      <div class="card">
+        <h1 id="overlayTitle">AR 光劍訓練室</h1>
+        <p id="overlayDesc">用手機／電腦鏡頭追蹤你的手！手裡拿玩具光劍、棒子或空手握拳，就能揮出光劍彈反無人機雷射。</p>
+        <div class="tips">
+          • <b>彈反雷射</b>：無人機蓄力發射紅光時，揮動光劍擋住光束就能反彈擊毀它！<br>
+          • <b>近戰斬擊</b>：直接揮劍掃過無人機也能砍爆。<br>
+          • <b>綠色補血球</b>：出現時用手或光劍碰觸即可回血。<br>
+          • <b>擺放建議</b>：手機立在桌上（前鏡頭）玩雙手體感最爽，或後鏡頭單手拿著玩。
+        </div>
+        <button class="btn-primary" id="startCamBtn">開啟鏡頭開始訓練</button>
+        <button class="btn-secondary" id="startMouseBtn">無鏡頭 / 滑鼠觸控試玩</button>
+        <div id="statusMsg"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    // --- DOM ---
+    const video = document.getElementById("cam");
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const overlay = document.getElementById("overlay");
+    const overlayTitle = document.getElementById("overlayTitle");
+    const overlayDesc = document.getElementById("overlayDesc");
+    const statusMsg = document.getElementById("statusMsg");
+    const startCamBtn = document.getElementById("startCamBtn");
+    const startMouseBtn = document.getElementById("startMouseBtn");
+    const flipCamBtn = document.getElementById("flipCamBtn");
+    const soundBtn = document.getElementById("soundBtn");
+    const hpText = document.getElementById("hpText");
+    const hpBar = document.getElementById("hpBar");
+    const scoreText = document.getElementById("scoreText");
+    const waveText = document.getElementById("waveText");
+    const handHint = document.getElementById("handHint");
+
+    // --- Config ---
+    const BLADE_COLORS = {
+      blue:   { core: "#ffffff", glow: "#38bdf8", outer: "#0284c7" },
+      green:  { core: "#ffffff", glow: "#4ade80", outer: "#16a34a" },
+      red:    { core: "#ffffff", glow: "#f87171", outer: "#dc2626" },
+      purple: { core: "#ffffff", glow: "#c084fc", outer: "#9333ea" },
+    };
+
+    let currentColor = "blue";
+    let facingMode = "user"; // default front camera so user can prop phone & swing
+    let useCamera = false;
+    let soundEnabled = true;
+    let handLandmarker = null;
+    let lastVideoTime = -1;
+    let stream = null;
+
+    // --- Audio Synth (Web Audio API) ---
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function playTone(freqStart, freqEnd, duration, type = "sawtooth", gainPeak = 0.14) {
+      if (!soundEnabled || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    function playIgnition() {
+      playTone(90, 260, 0.25, "sawtooth", 0.16);
+      setTimeout(() => playTone(260, 140, 0.2, "triangle", 0.1), 80);
+    }
+    function playWhoosh(speed) {
+      const f = Math.min(340, 110 + speed * 4);
+      playTone(f, f * 0.7, 0.12, "triangle", 0.07);
+    }
+    function playLaser() {
+      playTone(920, 220, 0.14, "square", 0.08);
+    }
+    function playDeflect() {
+      playTone(1400, 320, 0.18, "sawtooth", 0.2);
+      playTone(520, 980, 0.12, "triangle", 0.15);
+    }
+    function playExplosion() {
+      playTone(160, 35, 0.35, "sawtooth", 0.22);
+    }
+    function playHit() {
+      playTone(140, 55, 0.22, "square", 0.2);
+    }
+    function playHeal() {
+      playTone(440, 880, 0.22, "sine", 0.15);
+    }
+
+    // --- Game State ---
+    let W = 0, H = 0, dpr = 1;
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    let gameRunning = false;
+    let score = 0;
+    let hp = 100;
+    let wave = 1;
+    let screenFlash = 0;
+    let screenFlashColor = "rgba(255,0,0,0.35)";
+    let lastTime = performance.now();
+    let lastWhooshTime = 0;
+
+    // Saber state
+    const saber = {
+      active: false,
+      x1: 0, y1: 0, // hilt
+      x2: 0, y2: 0, // tip
+      prevX2: 0, prevY2: 0,
+      speed: 0,
+      trail: [], // recent blade quads
+      lastSeen: 0,
+    };
+
+    // Mouse / Touch fallback
+    const pointer = { x: W * 0.5, y: H * 0.7, prevX: W * 0.5, prevY: H * 0.7, angle: -Math.PI / 2, down: false };
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (useCamera) return;
+      const dx = e.clientX - pointer.x;
+      const dy = e.clientY - pointer.y;
+      if (Math.hypot(dx, dy) > 2) {
+        pointer.angle = Math.atan2(dy, dx) * 0.35 + (-Math.PI / 2) * 0.65;
+      }
+      pointer.prevX = pointer.x;
+      pointer.prevY = pointer.y;
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+    });
+    canvas.addEventListener("pointerdown", (e) => {
+      ensureAudio();
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+    });
+
+    // Entities
+    let drones = [];
+    let lasers = [];
+    let sparks = [];
+    let orbs = [];
+    let spawnTimer = 0;
+    let orbTimer = 6;
+
+    function resetGame() {
+      score = 0;
+      hp = 100;
+      wave = 1;
+      drones = [];
+      lasers = [];
+      sparks = [];
+      orbs = [];
+      saber.trail = [];
+      spawnTimer = 0.6;
+      orbTimer = 8;
+      updateHUD();
+    }
+
+    function updateHUD() {
+      hpText.textContent = Math.max(0, Math.round(hp));
+      hpBar.style.width = `${Math.max(0, hp)}%`;
+      hpBar.style.background = hp > 45
+        ? "linear-gradient(90deg, #22c55e, #4ade80)"
+        : hp > 20
+        ? "linear-gradient(90deg, #f59e0b, #fbbf24)"
+        : "linear-gradient(90deg, #ef4444, #f87171)";
+      scoreText.textContent = score;
+      wave = 1 + Math.floor(score / 400);
+      waveText.textContent = `WAVE ${wave}`;
+    }
+
+    // --- Geometry helper: segment-circle / segment-point distance ---
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+      if (l2 === 0) return Math.hypot(px - x1, py - y1);
+      let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+      t = Math.max(0, Math.min(1, t));
+      const projX = x1 + t * (x2 - x1);
+      const projY = y1 + t * (y2 - y1);
+      return Math.hypot(px - projX, py - projY);
+    }
+
+    function spawnSparks(x, y, color, count = 16) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 90 + Math.random() * 280;
+        sparks.push({
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.6,
+          color,
+          size: 2 + Math.random() * 3,
+        });
+      }
+    }
+
+    function spawnDrone() {
+      const marginX = Math.min(100, W * 0.16);
+      const x = marginX + Math.random() * (W - marginX * 2);
+      const y = 90 + Math.random() * (H * 0.36);
+      drones.push({
+        x, y,
+        baseX: x,
+        baseY: y,
+        phase: Math.random() * Math.PI * 2,
+        r: Math.min(W, H) * 0.055,
+        charge: 0,
+        fireInterval: Math.max(1.3, 2.8 - wave * 0.18),
+        hp: 1,
+      });
+    }
+
+    function spawnHealOrb() {
+      orbs.push({
+        x: W * (0.2 + Math.random() * 0.6),
+        y: H * (0.58 + Math.random() * 0.22),
+        r: 22,
+        life: 9,
+        phase: 0,
+      });
+    }
+
+    // --- MediaPipe Init ---
+    async function initHandLandmarker() {
+      if (handLandmarker) return handLandmarker;
+      statusMsg.textContent = "正在載入 AI 手部追蹤模型（約 2~5 秒）...";
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath:
+            "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "GPU",
+        },
+        runningMode: "VIDEO",
+        numHands: 1,
+      });
+      return handLandmarker;
+    }
+
+    async function startCamera() {
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("此瀏覽器不支援或未在 HTTPS 環境下開啟鏡頭");
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await video.play();
+      video.classList.add("active");
+    }
+
+    function updateSaberFromHand(now) {
+      if (!useCamera) {
+        // Mouse / touch mode
+        const len = Math.min(W, H) * 0.34;
+        saber.active = true;
+        saber.x1 = pointer.x;
+        saber.y1 = pointer.y;
+        const tx = pointer.x + Math.cos(pointer.angle) * len;
+        const ty = pointer.y + Math.sin(pointer.angle) * len;
+        saber.prevX2 = saber.x2 || tx;
+        saber.prevY2 = saber.y2 || ty;
+        saber.x2 = tx;
+        saber.y2 = ty;
+        saber.speed = Math.hypot(saber.x2 - saber.prevX2, saber.y2 - saber.prevY2);
+        handHint.classList.remove("show");
+        return;
+      }
+
+      if (handLandmarker && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const res = handLandmarker.detectForVideo(video, now);
+        if (res.landmarks && res.landmarks.length > 0) {
+          const lm = res.landmarks[0];
+          const mirror = facingMode === "user";
+          const toScreen = (p) => ({
+            x: (mirror ? 1 - p.x : p.x) * W,
+            y: p.y * H,
+          });
+
+          // Grip axis: pinky_mcp (17) -> index_mcp (5) gives natural sword handle orientation
+          const wrist = toScreen(lm[0]);
+          const indexMcp = toScreen(lm[5]);
+          const midMcp = toScreen(lm[9]);
+          const pinkyMcp = toScreen(lm[17]);
+
+          const hiltX = (indexMcp.x + pinkyMcp.x) * 0.5;
+          const hiltY = (indexMcp.y + pinkyMcp.y) * 0.5;
+
+          let dx = indexMcp.x - pinkyMcp.x;
+          let dy = indexMcp.y - pinkyMcp.y;
+          const gripLen = Math.hypot(dx, dy);
+          if (gripLen < 4) {
+            dx = midMcp.x - wrist.x;
+            dy = midMcp.y - wrist.y;
+          }
+          const ang = Math.atan2(dy, dx);
+          const handScale = Math.hypot(midMcp.x - wrist.x, midMcp.y - wrist.y);
+          const bladeLen = Math.max(150, Math.min(Math.min(W, H) * 0.52, handScale * 3.6));
+
+          const targetX2 = hiltX + Math.cos(ang) * bladeLen;
+          const targetY2 = hiltY + Math.sin(ang) * bladeLen;
+
+          if (!saber.active) {
+            saber.x1 = hiltX;
+            saber.y1 = hiltY;
+            saber.x2 = targetX2;
+            saber.y2 = targetY2;
+            playIgnition();
+          } else {
+            // Smooth EMA filter to reduce webcam jitter
+            const alpha = 0.55;
+            saber.x1 += (hiltX - saber.x1) * alpha;
+            saber.y1 += (hiltY - saber.y1) * alpha;
+            saber.prevX2 = saber.x2;
+            saber.prevY2 = saber.y2;
+            saber.x2 += (targetX2 - saber.x2) * alpha;
+            saber.y2 += (targetY2 - saber.y2) * alpha;
+          }
+          saber.speed = Math.hypot(saber.x2 - saber.prevX2, saber.y2 - saber.prevY2);
+          saber.active = true;
+          saber.lastSeen = now;
+          handHint.classList.remove("show");
+        } else if (now - saber.lastSeen > 350) {
+          saber.active = false;
+          handHint.classList.add("show");
+        }
+      }
+    }
+
+    // --- Main Loop ---
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // Draw video manually onto canvas if mirroring is needed? Better: CSS transform on video!
+      video.style.transform = facingMode === "user" ? "scaleX(-1)" : "none";
+
+      if (gameRunning) {
+        updateSaberFromHand(now);
+
+        if (saber.active) {
+          if (saber.speed > 28 && now - lastWhooshTime > 220) {
+            playWhoosh(saber.speed);
+            lastWhooshTime = now;
+          }
+          saber.trail.push({
+            x1: saber.x1, y1: saber.y1,
+            x2: saber.x2, y2: saber.y2,
+            life: 0.14,
+          });
+        }
+
+        // Spawn drones
+        const maxDrones = Math.min(5, 2 + Math.floor(wave / 2));
+        spawnTimer -= dt;
+        if (spawnTimer <= 0 && drones.length < maxDrones) {
+          spawnDrone();
+          spawnTimer = Math.max(0.8, 2.0 - wave * 0.12);
+        }
+
+        // Spawn heal orb
+        orbTimer -= dt;
+        if (orbTimer <= 0 && hp < 95 && orbs.length === 0) {
+          spawnHealOrb();
+          orbTimer = 11;
+        }
+
+        // Update Drones
+        for (let i = drones.length - 1; i >= 0; i--) {
+          const d = drones[i];
+          d.phase += dt * 2.2;
+          d.x = d.baseX + Math.sin(d.phase) * 32;
+          d.y = d.baseY + Math.cos(d.phase * 1.3) * 14;
+          d.charge += dt;
+
+          // Direct saber slash check
+          if (saber.active && saber.speed > 10) {
+            const dist = distToSegment(d.x, d.y, saber.x1, saber.y1, saber.x2, saber.y2);
+            if (dist < d.r + 18) {
+              playExplosion();
+              spawnSparks(d.x, d.y, BLADE_COLORS[currentColor].glow, 24);
+              drones.splice(i, 1);
+              score += 100;
+              updateHUD();
+              continue;
+            }
+          }
+
+          // Fire laser
+          if (d.charge >= d.fireInterval) {
+            d.charge = 0;
+            playLaser();
+            // Aim slightly toward lower-center player zone
+            const targetX = W * (0.35 + Math.random() * 0.3);
+            const targetY = H * (0.55 + Math.random() * 0.25);
+            lasers.push({
+              x: d.x,
+              y: d.y,
+              startX: d.x,
+              startY: d.y,
+              targetX,
+              targetY,
+              progress: 0, // 0 = at drone, 1 = hits player
+              speed: 0.72 + wave * 0.06,
+              reflected: false,
+              sourceDrone: d,
+            });
+          }
+        }
+
+        // Update Lasers
+        for (let i = lasers.length - 1; i >= 0; i--) {
+          const l = lasers[i];
+          if (!l.reflected) {
+            l.progress += l.speed * dt;
+            l.x = l.startX + (l.targetX - l.startX) * l.progress;
+            l.y = l.startY + (l.targetY - l.startY) * l.progress;
+
+            // Check deflect with lightsaber when bolt is in mid-to-close range
+            if (saber.active && l.progress > 0.35) {
+              const dist = distToSegment(l.x, l.y, saber.x1, saber.y1, saber.x2, saber.y2);
+              if (dist < 38) {
+                l.reflected = true;
+                l.reflectStartX = l.x;
+                l.reflectStartY = l.y;
+                l.reflectProg = 0;
+                playDeflect();
+                spawnSparks(l.x, l.y, "#fde047", 18);
+                screenFlash = 0.25;
+                screenFlashColor = "rgba(255, 240, 120, 0.22)";
+                continue;
+              }
+            }
+
+            if (l.progress >= 1) {
+              // Hit player
+              lasers.splice(i, 1);
+              hp -= 15;
+              playHit();
+              screenFlash = 0.45;
+              screenFlashColor = "rgba(239, 68, 68, 0.42)";
+              updateHUD();
+              if (hp <= 0) {
+                endGame();
+              }
+            }
+          } else {
+            // Reflected bolt flies back to drone!
+            l.reflectProg += 2.6 * dt;
+            const tx = l.sourceDrone ? l.sourceDrone.x : l.startX;
+            const ty = l.sourceDrone ? l.sourceDrone.y : l.startY;
+            l.x = l.reflectStartX + (tx - l.reflectStartX) * l.reflectProg;
+            l.y = l.reflectStartY + (ty - l.reflectStartY) * l.reflectProg;
+
+            if (l.reflectProg >= 1) {
+              const idx = drones.indexOf(l.sourceDrone);
+              if (idx !== -1) {
+                playExplosion();
+                spawnSparks(tx, ty, BLADE_COLORS[currentColor].glow, 28);
+                drones.splice(idx, 1);
+                score += 150;
+                updateHUD();
+              }
+              lasers.splice(i, 1);
+            }
+          }
+        }
+
+        // Update Heal Orbs
+        for (let i = orbs.length - 1; i >= 0; i--) {
+          const o = orbs[i];
+          o.life -= dt;
+          o.phase += dt * 4;
+          if (saber.active) {
+            const dist = distToSegment(o.x, o.y, saber.x1, saber.y1, saber.x2, saber.y2);
+            if (dist < o.r + 22) {
+              hp = Math.min(100, hp + 25);
+              playHeal();
+              spawnSparks(o.x, o.y, "#4ade80", 20);
+              orbs.splice(i, 1);
+              updateHUD();
+              continue;
+            }
+          }
+          if (o.life <= 0) orbs.splice(i, 1);
+        }
+      }
+
+      // --- Render ---
+      // 1. Heal Orbs
+      for (const o of orbs) {
+        const pulse = 1 + Math.sin(o.phase) * 0.12;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, o.r * pulse, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(74, 222, 128, 0.32)";
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#4ade80";
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 16px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("+HP", o.x, o.y);
+        ctx.restore();
+      }
+
+      // 2. Drones
+      for (const d of drones) {
+        const chargeRatio = d.charge / d.fireInterval;
+        ctx.save();
+        // Outer warning ring when charging
+        if (chargeRatio > 0.65) {
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r * (1.8 - (chargeRatio - 0.65) * 2), 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(248, 113, 113, 0.85)";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+        // Metallic sphere
+        const grad = ctx.createRadialGradient(d.x - d.r * 0.3, d.y - d.r * 0.3, 2, d.x, d.y, d.r);
+        grad.addColorStop(0, "#e2e8f0");
+        grad.addColorStop(0.55, "#475569");
+        grad.addColorStop(1, "#0f172a");
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        // Glowing red eye
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r * 0.28, 0, Math.PI * 2);
+        ctx.fillStyle = chargeRatio > 0.75 ? "#ef4444" : "#f59e0b";
+        ctx.shadowColor = "#ef4444";
+        ctx.shadowBlur = 14;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 3. Lasers
+      for (const l of lasers) {
+        const size = l.reflected ? 12 : 6 + l.progress * 14;
+        const color = l.reflected ? BLADE_COLORS[currentColor].glow : "#ff3b3b";
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(l.x, l.y, size, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 22;
+        ctx.fill();
+        ctx.lineWidth = size * 0.7;
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 4. Saber Trail
+      const palette = BLADE_COLORS[currentColor];
+      for (let i = saber.trail.length - 1; i >= 0; i--) {
+        const tr = saber.trail[i];
+        tr.life -= dt;
+        if (tr.life <= 0) {
+          saber.trail.splice(i, 1);
+          continue;
+        }
+        const alpha = (tr.life / 0.14) * 0.35;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(tr.x1, tr.y1);
+        ctx.lineTo(tr.x2, tr.y2);
+        ctx.lineCap = "round";
+        ctx.lineWidth = 18;
+        ctx.strokeStyle = palette.glow;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 5. Active Lightsaber
+      if (saber.active) {
+        ctx.save();
+        ctx.lineCap = "round";
+
+        // Outer neon glow
+        ctx.beginPath();
+        ctx.moveTo(saber.x1, saber.y1);
+        ctx.lineTo(saber.x2, saber.y2);
+        ctx.lineWidth = 22;
+        ctx.strokeStyle = palette.outer;
+        ctx.shadowColor = palette.glow;
+        ctx.shadowBlur = 28;
+        ctx.stroke();
+
+        // Mid glow
+        ctx.lineWidth = 12;
+        ctx.strokeStyle = palette.glow;
+        ctx.stroke();
+
+        // White hot core
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = palette.core;
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+
+        // Simple Hilt
+        const ang = Math.atan2(saber.y2 - saber.y1, saber.x2 - saber.x1);
+        const hx = saber.x1 - Math.cos(ang) * 28;
+        const hy = saber.y1 - Math.sin(ang) * 28;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(saber.x1, saber.y1);
+        ctx.lineWidth = 11;
+        ctx.strokeStyle = "#334155";
+        ctx.stroke();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = "#94a3b8";
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 6. Sparks
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.life -= dt;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        if (s.life <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = s.life / s.maxLife;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 7. Screen flash
+      if (screenFlash > 0) {
+        screenFlash -= dt * 1.5;
+        ctx.save();
+        ctx.fillStyle = screenFlashColor;
+        ctx.globalAlpha = Math.max(0, screenFlash);
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      handHint.classList.remove("show");
+      overlayTitle.textContent = "訓練結束！";
+      overlayDesc.textContent = `你的最終得分：${score} 分（到達 WAVE ${wave}）`;
+      startCamBtn.textContent = useCamera ? "再玩一次（鏡頭模式）" : "開啟鏡頭再玩一次";
+      overlay.classList.remove("hidden");
+    }
+
+    // --- UI Events ---
+    document.querySelectorAll(".color-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".color-btn").forEach((b) => b.classList.remove("selected"));
+        btn.classList.add("selected");
+        currentColor = btn.dataset.color;
+        ensureAudio();
+        playIgnition();
+      });
+    });
+
+    soundBtn.addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      soundBtn.textContent = soundEnabled ? "音效: 開" : "音效: 關";
+    });
+
+    flipCamBtn.addEventListener("click", async () => {
+      if (!useCamera) return;
+      facingMode = facingMode === "user" ? "environment" : "user";
+      try {
+        await startCamera();
+      } catch (err) {
+        alert("切換鏡頭失敗：" + err.message);
+      }
+    });
+
+    startCamBtn.addEventListener("click", async () => {
+      ensureAudio();
+      startCamBtn.disabled = true;
+      try {
+        await initHandLandmarker();
+        statusMsg.textContent = "正在開啟鏡頭...";
+        await startCamera();
+        useCamera = true;
+        statusMsg.textContent = "";
+        overlay.classList.add("hidden");
+        resetGame();
+        gameRunning = true;
+        handHint.classList.add("show");
+      } catch (err) {
+        statusMsg.textContent = "無法開啟鏡頭：" + err.message + "（請確認使用 HTTPS 或 localhost，或改用無鏡頭試玩）";
+      } finally {
+        startCamBtn.disabled = false;
+      }
+    });
+
+    startMouseBtn.addEventListener("click", () => {
+      ensureAudio();
+      useCamera = false;
+      video.classList.remove("active");
+      overlay.classList.add("hidden");
+      resetGame();
+      gameRunning = true;
+      playIgnition();
+    });
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
